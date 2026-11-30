@@ -6,13 +6,18 @@ JSON file per school into docs/, which GitHub Pages publishes.
 Run by .github/workflows/update-solar.yml. The API key and secret come from the
 repository secrets SOLIS_KEY_ID and SOLIS_KEY_SECRET, never from this file.
 """
-import base64, hashlib, hmac, json, os, sys, urllib.request
+import base64, hashlib, hmac, json, os, sys, urllib.error, urllib.request
 from datetime import datetime
 from email.utils import formatdate
 from zoneinfo import ZoneInfo
 
-KEY_ID = os.environ["SOLIS_KEY_ID"]
-KEY_SECRET = os.environ["SOLIS_KEY_SECRET"]
+KEY_ID = os.environ.get("SOLIS_KEY_ID", "").strip()
+KEY_SECRET = os.environ.get("SOLIS_KEY_SECRET", "").strip()
+if not KEY_ID or not KEY_SECRET:
+    sys.exit("SOLIS_KEY_ID or SOLIS_KEY_SECRET is blank - check the names under "
+             "Settings > Secrets and variables > Actions")
+print(f"Using key ID ending ...{KEY_ID[-4:]} ({len(KEY_ID)} characters), "
+      f"secret is {len(KEY_SECRET)} characters (should be 19 and 32)")
 BASE_URL = "https://www.soliscloud.com:13333"
 LOCAL_TZ = ZoneInfo("America/New_York")
 OUT_DIR = os.path.join(os.path.dirname(__file__), "..", "docs")
@@ -35,7 +40,11 @@ def solis(path, payload):
     req = urllib.request.Request(BASE_URL + path, data=body.encode(), method="POST", headers={
         "Content-MD5": md5, "Content-Type": ct, "Date": date,
         "Authorization": f"API {KEY_ID}:{sig}"})
-    j = json.loads(urllib.request.urlopen(req, timeout=30).read())
+    try:
+        j = json.loads(urllib.request.urlopen(req, timeout=30).read())
+    except urllib.error.HTTPError as e:
+        raise Exception(f"SolisCloud refused {path}: HTTP {e.code} - "
+                        f"{e.read().decode(errors='replace')[:300]}") from None
     if not j.get("success"):
         raise Exception(f"SolisCloud error on {path}: {j.get('code')} {j.get('msg')}")
     return j["data"]
