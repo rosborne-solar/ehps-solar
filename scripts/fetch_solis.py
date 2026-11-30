@@ -63,17 +63,53 @@ def hourly_energy(station_id, tz_offset):
     today = datetime.now(LOCAL_TZ).strftime("%Y-%m-%d")
     pts = solis("/v1/api/stationDay", {"id": station_id, "money": "USD",
                                        "time": today, "timeZone": tz_offset})
-    pts = sorted(pts or [], key=lambda p: int(p["dataTimestamp"]))
+    if isinstance(pts, dict):                    # some accounts wrap the list
+        pts = pts.get("records") or pts.get("list") or pts.get("data") or []
+    pts = pts or []
+    try:
+        readings = sorted((point_time(p, today), point_power(p)) for p in pts)
+    except Exception as e:
+        sample = pts[0] if pts else {}
+        raise Exception(f"{e} - reading fields are: "
+                        + ", ".join(f"{k}={str(v)[:25]}" for k, v in sample.items()))
+    if pts and station_id == STATIONS["ehhs"]:   # show one reading so units can be checked
+        mid = pts[len(pts) // 2]
+        print("  sample reading: " + ", ".join(f"{k}={str(v)[:25]}" for k, v in mid.items()))
     hourly = [0.0] * 24
-    for a, b in zip(pts, pts[1:]):
-        t1, t2 = int(a["dataTimestamp"]) / 1000, int(b["dataTimestamp"]) / 1000
+    for (t1, p1), (t2, p2) in zip(readings, readings[1:]):
         dt = min((t2 - t1) / 3600, 0.5)          # ignore long reporting gaps
         if dt <= 0:
             continue
-        p1 = to_kilo(a.get("power"), a.get("powerStr", "W"))
-        p2 = to_kilo(b.get("power"), b.get("powerStr", "W"))
         hourly[datetime.fromtimestamp(t1, LOCAL_TZ).hour] += (p1 + p2) / 2 * dt
-    return [round(v, 2) for v in hourly], len(pts)
+    return [round(v, 2) for v in hourly], len(readings)
+
+
+def point_time(p, today):
+    """Seconds since epoch for one reading, whichever time field Solis sent."""
+    for key in ("dataTimestamp", "timestamp", "time"):
+        v = p.get(key)
+        if v not in (None, "") and str(v).replace(".", "").isdigit() and float(v) > 1e9:
+            v = float(v)
+            return v / 1000 if v > 1e11 else v    # milliseconds or seconds
+    for key in ("timeStr", "time", "dataTimeStr"):
+        v = str(p.get(key) or "").strip()
+        for fmt in ("%Y-%m-%d %H:%M:%S", "%Y-%m-%d %H:%M", "%H:%M:%S", "%H:%M"):
+            try:
+                t = datetime.strptime(v.split(" (")[0], fmt)
+            except ValueError:
+                continue
+            if t.year == 1900:                    # time of day only
+                t = datetime.strptime(f"{today} {t:%H:%M:%S}", "%Y-%m-%d %H:%M:%S")
+            return t.replace(tzinfo=LOCAL_TZ).timestamp()
+    raise Exception("no time field found")
+
+
+def point_power(p):
+    """Power of one reading in kW, whichever power field Solis sent."""
+    for key, unit_key in (("power", "powerStr"), ("pac", "pacStr"), ("acPower", "acPowerStr")):
+        if p.get(key) not in (None, ""):
+            return to_kilo(p[key], p.get(unit_key) or "W")
+    raise Exception("no power field found")
 
 
 def main():
