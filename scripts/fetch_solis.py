@@ -85,30 +85,39 @@ def hourly_energy(station_id, tz_offset):
 
 
 def point_time(p, today):
-    """Seconds since epoch for one reading, whichever time field Solis sent."""
-    for key in ("dataTimestamp", "timestamp", "time"):
-        v = p.get(key)
-        if v not in (None, "") and str(v).replace(".", "").isdigit() and float(v) > 1e9:
-            v = float(v)
-            return v / 1000 if v > 1e11 else v    # milliseconds or seconds
-    for key in ("timeStr", "time", "dataTimeStr"):
-        v = str(p.get(key) or "").strip()
+    """Seconds since epoch for one reading.
+
+    timeStr (e.g. "10:00:00") is the station's local time and is used first;
+    Solis stamps the numeric 'time' field in China time (UTC+8), so it is only a fallback.
+    """
+    for key in ("timeStr", "dataTimeStr"):
+        v = str(p.get(key) or "").strip().split(" (")[0]
         for fmt in ("%Y-%m-%d %H:%M:%S", "%Y-%m-%d %H:%M", "%H:%M:%S", "%H:%M"):
             try:
-                t = datetime.strptime(v.split(" (")[0], fmt)
+                t = datetime.strptime(v, fmt)
             except ValueError:
                 continue
             if t.year == 1900:                    # time of day only
                 t = datetime.strptime(f"{today} {t:%H:%M:%S}", "%Y-%m-%d %H:%M:%S")
             return t.replace(tzinfo=LOCAL_TZ).timestamp()
+    for key in ("dataTimestamp", "timestamp", "time"):
+        v = p.get(key)
+        if v not in (None, "") and str(v).replace(".", "").isdigit() and float(v) > 1e9:
+            v = float(v)
+            return v / 1000 if v > 1e11 else v    # milliseconds or seconds
     raise Exception("no time field found")
 
 
 def point_power(p):
-    """Power of one reading in kW, whichever power field Solis sent."""
-    for key, unit_key in (("power", "powerStr"), ("pac", "pacStr"), ("acPower", "acPowerStr")):
+    """Power of one reading in kW.
+
+    Solis sends e.g. power=107150, powerStr=kW, powerPec=0.001: the raw number
+    times powerPec is the value in powerStr units (107.15 kW).
+    """
+    for key in ("power", "pac", "acPower"):
         if p.get(key) not in (None, ""):
-            return to_kilo(p[key], p.get(unit_key) or "W")
+            value = float(p[key]) * float(p.get(key + "Pec") or 1)
+            return to_kilo(value, p.get(key + "Str") or "W")
     raise Exception("no power field found")
 
 
@@ -141,7 +150,7 @@ def main():
         try:
             out["hourly"], n = hourly_energy(sid, float(s.get("timeZone", -5)))
             print(f"{name}: {out['currentPowerKw']:.1f} kW now, {out['todayKwh']:.0f} kWh today, "
-                  f"hourly chart OK ({n} readings)")
+                  f"hourly chart OK ({n} readings, chart adds up to {sum(out['hourly']):.0f} kWh)")
         except Exception as e:
             out["hourlyError"] = str(e)
             print(f"{name}: {out['currentPowerKw']:.1f} kW now, hourly chart FAILED: {e}")
