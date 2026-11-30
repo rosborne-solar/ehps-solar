@@ -1,1 +1,1 @@
-{"ok":true,"stationName":"Deer Run Elementary","capacityKw":256.96,"currentPowerKw":23.84,"todayKwh":61.3,"monthKwh":6341.0,"yearKwh":150373.0,"lifetimeMwh":166.256,"inverterCount":4,"inverterOnline":4,"dataTime":1796060350896,"hourly":null,"hourlyError":"'dataTimestamp'"}
+{"ok":true,"stationName":"Deer Run Elementary","capacityKw":256.96,"currentPowerKw":30.47,"todayKwh":63.7,"monthKwh":6343.0,"yearKwh":150376.0,"lifetimeMwh":166.259,"inverterCount":4,"inverterOnline":4,"dataTime":1796060641030,"hourly":null,"hourlyError":"'dataTimestamp'"}
