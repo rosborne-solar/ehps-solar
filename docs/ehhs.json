@@ -1,1 +1,1 @@
-{"ok":true,"stationName":"East Haven High School","capacityKw":1244.0,"currentPowerKw":251.36,"todayKwh":541.2,"monthKwh":68322.0,"yearKwh":373699.0,"lifetimeMwh":686.209,"inverterCount":16,"inverterOnline":16,"dataTime":1796060641147,"hourly":null,"hourlyError":"'dataTimestamp'"}
+{"ok":true,"stationName":"East Haven High School","capacityKw":1244.0,"currentPowerKw":199.27,"todayKwh":561.3,"monthKwh":68342.0,"yearKwh":373719.0,"lifetimeMwh":686.231,"inverterCount":16,"inverterOnline":16,"dataTime":1796060953780,"hourly":null,"hourlyError":"'dataTimestamp'"}

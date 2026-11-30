@@ -1,1 +1,1 @@
-{"ok":true,"stationName":"Ferrara Elementary School","capacityKw":181.3,"currentPowerKw":33.87,"todayKwh":74.9,"monthKwh":9249.0,"yearKwh":176980.0,"lifetimeMwh":215.593,"inverterCount":2,"inverterOnline":2,"dataTime":1796060641014,"hourly":null,"hourlyError":"'dataTimestamp'"}
+{"ok":true,"stationName":"Ferrara Elementary School","capacityKw":181.3,"currentPowerKw":23.98,"todayKwh":78.1,"monthKwh":9252.0,"yearKwh":176983.0,"lifetimeMwh":215.597,"inverterCount":2,"inverterOnline":2,"dataTime":1796060953685,"hourly":null,"hourlyError":"'dataTimestamp'"}

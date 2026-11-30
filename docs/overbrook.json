@@ -1,1 +1,1 @@
-{"ok":true,"stationName":"Overbrook Elementary School","capacityKw":161.21,"currentPowerKw":20.12,"todayKwh":66.7,"monthKwh":8492.0,"yearKwh":168922.0,"lifetimeMwh":178.745,"inverterCount":2,"inverterOnline":2,"dataTime":1796060641013,"hourly":null,"hourlyError":"'dataTimestamp'"}
+{"ok":true,"stationName":"Overbrook Elementary School","capacityKw":161.21,"currentPowerKw":28.19,"todayKwh":68.9,"monthKwh":8494.0,"yearKwh":168924.0,"lifetimeMwh":178.747,"inverterCount":2,"inverterOnline":2,"dataTime":1796060953683,"hourly":null,"hourlyError":"'dataTimestamp'"}
