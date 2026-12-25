@@ -6,7 +6,7 @@ JSON file per school into docs/, which GitHub Pages publishes.
 Run by .github/workflows/update-solar.yml. The API key and secret come from the
 repository secrets SOLIS_KEY_ID and SOLIS_KEY_SECRET, never from this file.
 """
-import base64, hashlib, hmac, json, os, sys, urllib.error, urllib.request
+import base64, hashlib, hmac, json, os, socket, sys, time, urllib.error, urllib.request
 from datetime import datetime
 from email.utils import formatdate
 from zoneinfo import ZoneInfo
@@ -31,7 +31,31 @@ STATIONS = {
 }
 
 
+class TemporaryError(Exception):
+    """SolisCloud did not answer properly; worth trying again later."""
+
+
+class KeyRejected(Exception):
+    """SolisCloud refused the API key or signature; needs a person to fix."""
+
+
+RETRY_WAITS = [10, 30]          # seconds to wait before the 2nd and 3rd attempts
+STALE_HOURS = 18                # fail the run if the saved data is older than this
+
+
 def solis(path, payload):
+    """Call SolisCloud, retrying temporary failures (timeouts, outages, busy server)."""
+    for attempt in range(len(RETRY_WAITS) + 1):
+        try:
+            return solis_once(path, payload)
+        except TemporaryError as e:
+            if attempt == len(RETRY_WAITS):
+                raise
+            print(f"  {e} - trying again in {RETRY_WAITS[attempt]} s")
+            time.sleep(RETRY_WAITS[attempt])
+
+
+def solis_once(path, payload):
     body = json.dumps(payload)
     md5 = base64.b64encode(hashlib.md5(body.encode()).digest()).decode()
     ct, date = "application/json", formatdate(usegmt=True)
@@ -43,11 +67,38 @@ def solis(path, payload):
     try:
         j = json.loads(urllib.request.urlopen(req, timeout=30).read())
     except urllib.error.HTTPError as e:
-        raise Exception(f"SolisCloud refused {path}: HTTP {e.code} - "
-                        f"{e.read().decode(errors='replace')[:300]}") from None
+        detail = f"HTTP {e.code} - {e.read().decode(errors='replace')[:300]}"
+        if e.code in (401, 403):
+            raise KeyRejected(f"SolisCloud refused {path}: {detail}") from None
+        raise TemporaryError(f"SolisCloud error on {path}: {detail}") from None
+    except (urllib.error.URLError, socket.timeout, TimeoutError, ConnectionError,
+            json.JSONDecodeError) as e:
+        raise TemporaryError(f"SolisCloud did not answer {path}: {e}") from None
     if not j.get("success"):
-        raise Exception(f"SolisCloud error on {path}: {j.get('code')} {j.get('msg')}")
+        raise TemporaryError(f"SolisCloud error on {path}: {j.get('code')} {j.get('msg')}")
     return j["data"]
+
+
+def previous_hourly(name):
+    """Today's hourly chart from the last saved file, if it was saved today."""
+    try:
+        with open(os.path.join(OUT_DIR, f"{name}.json")) as f:
+            old = json.load(f)
+        saved_day = datetime.fromtimestamp(old["dataTime"] / 1000, LOCAL_TZ).date()
+        if saved_day == datetime.now(LOCAL_TZ).date():
+            return old.get("hourly")
+    except Exception:
+        pass
+    return None
+
+
+def saved_data_age_hours():
+    """How old the last saved High School data is, or None if there is none."""
+    try:
+        with open(os.path.join(OUT_DIR, "ehhs.json")) as f:
+            return (time.time() - json.load(f)["dataTime"] / 1000) / 3600
+    except Exception:
+        return None
 
 
 def to_kilo(value, unit):
@@ -61,7 +112,7 @@ def to_kilo(value, unit):
 def hourly_energy(station_id, tz_offset):
     """Today's 5-minute power readings -> kWh produced in each hour (24 values)."""
     today = datetime.now(LOCAL_TZ).strftime("%Y-%m-%d")
-    pts = solis("/v1/api/stationDay", {"id": station_id, "money": "USD",
+    pts = solis_once("/v1/api/stationDay", {"id": station_id, "money": "USD",
                                        "time": today, "timeZone": tz_offset})
     if isinstance(pts, dict):                    # some accounts wrap the list
         pts = pts.get("records") or pts.get("list") or pts.get("data") or []
@@ -122,7 +173,18 @@ def point_power(p):
 
 
 def main():
-    records = solis("/v1/api/userStationList", {"pageNo": 1, "pageSize": 50})["page"]["records"]
+    try:
+        records = solis("/v1/api/userStationList", {"pageNo": 1, "pageSize": 50})["page"]["records"]
+    except TemporaryError as e:
+        age = saved_data_age_hours()
+        if age is not None and age < STALE_HOURS:
+            # A short SolisCloud outage: keep the last good data, don't fail the run.
+            print(f"::warning::{e}. Keeping the last saved data ({age:.1f} hours old).")
+            sys.exit(0)
+        sys.exit(f"{e}. Saved data is {'missing' if age is None else f'{age:.0f} hours old'}"
+                 f" - SolisCloud has not answered for a long time.")
+    except KeyRejected as e:
+        sys.exit(f"{e}\nThe API key or secret was refused. Check the repository secrets.")
     by_id = {str(r["id"]): r for r in records}
     failures = 0
     os.makedirs(OUT_DIR, exist_ok=True)
@@ -153,7 +215,9 @@ def main():
                   f"hourly chart OK ({n} readings, chart adds up to {sum(out['hourly']):.0f} kWh)")
         except Exception as e:
             out["hourlyError"] = str(e)
-            print(f"{name}: {out['currentPowerKw']:.1f} kW now, hourly chart FAILED: {e}")
+            out["hourly"] = previous_hourly(name)
+            kept = " (kept the chart from the last run)" if out["hourly"] else ""
+            print(f"{name}: {out['currentPowerKw']:.1f} kW now, hourly chart FAILED{kept}: {e}")
 
         with open(os.path.join(OUT_DIR, f"{name}.json"), "w") as f:
             json.dump(out, f, separators=(",", ":"))
